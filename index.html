@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard - Línea de Tiempo Financiera</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0f1117;
+      color: #e1e4e8;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .dashboard {
+      width: 100%;
+      max-width: 1100px;
+      background: #161b22;
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 28px;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .header h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      color: #f0f3f6;
+      letter-spacing: -0.02em;
+    }
+
+    .header .subtitle {
+      font-size: 0.85rem;
+      color: #6e7681;
+      margin-top: 4px;
+    }
+
+    .controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn {
+      padding: 8px 20px;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      background: #21262d;
+      color: #8b949e;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.25s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn:hover {
+      background: #292e36;
+      color: #e1e4e8;
+      border-color: #484f58;
+    }
+
+    .btn.active {
+      border-color: var(--active-color, #58a6ff);
+      color: var(--active-color, #58a6ff);
+      background: var(--active-bg, rgba(88, 166, 255, 0.1));
+      box-shadow: 0 0 12px var(--active-glow, rgba(88, 166, 255, 0.15));
+    }
+
+    .btn[data-metric="ventas"] {
+      --active-color: #58a6ff;
+      --active-bg: rgba(88, 166, 255, 0.1);
+      --active-glow: rgba(88, 166, 255, 0.15);
+    }
+
+    .btn[data-metric="costos"] {
+      --active-color: #f97583;
+      --active-bg: rgba(249, 117, 131, 0.1);
+      --active-glow: rgba(249, 117, 131, 0.15);
+    }
+
+    .btn[data-metric="margen"] {
+      --active-color: #56d364;
+      --active-bg: rgba(86, 211, 100, 0.1);
+      --active-glow: rgba(86, 211, 100, 0.15);
+    }
+
+    .auto-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: 12px;
+      padding-left: 12px;
+      border-left: 1px solid #30363d;
+    }
+
+    .auto-toggle label {
+      font-size: 0.8rem;
+      color: #6e7681;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      cursor: pointer;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #30363d;
+      border-radius: 11px;
+      transition: background 0.3s;
+    }
+
+    .slider::before {
+      content: '';
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      left: 3px;
+      top: 3px;
+      background: #8b949e;
+      border-radius: 50%;
+      transition: all 0.3s;
+    }
+
+    .switch input:checked + .slider {
+      background: #1f6feb;
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(18px);
+      background: #fff;
+    }
+
+    .metric-info {
+      display: flex;
+      gap: 32px;
+      margin-bottom: 24px;
+      padding: 16px 20px;
+      background: #0d1117;
+      border-radius: 10px;
+      border: 1px solid #21262d;
+    }
+
+    .metric-info .stat {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .metric-info .stat-label {
+      font-size: 0.75rem;
+      color: #6e7681;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .metric-info .stat-value {
+      font-size: 1.3rem;
+      font-weight: 700;
+      transition: color 0.4s;
+    }
+
+    .metric-info .stat-detail {
+      font-size: 0.78rem;
+      color: #6e7681;
+    }
+
+    .chart-container {
+      position: relative;
+      background: #0d1117;
+      border-radius: 12px;
+      border: 1px solid #21262d;
+      padding: 16px 8px 8px 8px;
+    }
+
+    .chart-container svg {
+      display: block;
+    }
+
+    .tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: #1c2128;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.8rem;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transition: opacity 0.15s;
+      z-index: 10;
+    }
+
+    .tooltip .tt-date {
+      color: #8b949e;
+      margin-bottom: 4px;
+      font-size: 0.75rem;
+    }
+
+    .tooltip .tt-value {
+      font-weight: 700;
+      font-size: 1rem;
+    }
+
+    .progress-bar {
+      height: 3px;
+      background: #21262d;
+      border-radius: 2px;
+      margin-top: 16px;
+      overflow: hidden;
+    }
+
+    .progress-bar .fill {
+      height: 100%;
+      background: #58a6ff;
+      border-radius: 2px;
+      width: 0%;
+      transition: background 0.4s;
+    }
+
+    .progress-bar .fill.running {
+      animation: progress 10s linear forwards;
+    }
+
+    @keyframes progress {
+      from { width: 0%; }
+      to { width: 100%; }
+    }
+
+    /* Axis styles */
+    .tick text {
+      fill: #484f58;
+      font-size: 11px;
+    }
+
+    .tick line {
+      stroke: #21262d;
+    }
+
+    .domain {
+      stroke: #21262d;
+    }
+
+    .grid-line {
+      stroke: #21262d;
+      stroke-dasharray: 3, 4;
+    }
+
+    @media (max-width: 700px) {
+      .dashboard {
+        padding: 18px;
+      }
+      .header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .controls {
+        flex-wrap: wrap;
+      }
+      .metric-info {
+        flex-wrap: wrap;
+        gap: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="dashboard">
+    <div class="header">
+      <div>
+        <h1>Indicadores Financieros</h1>
+        <div class="subtitle">Enero 2024 &ndash; Diciembre 2025 &middot; Datos mensuales</div>
+      </div>
+      <div class="controls">
+        <button class="btn active" data-metric="ventas">Ventas</button>
+        <button class="btn" data-metric="costos">Costos</button>
+        <button class="btn" data-metric="margen">Margen</button>
+        <div class="auto-toggle">
+          <label class="switch">
+            <input type="checkbox" id="autoRotate" checked>
+            <span class="slider"></span>
+          </label>
+          <label for="autoRotate">Auto (10s)</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="metric-info" id="metricInfo">
+      <div class="stat">
+        <span class="stat-label">Indicador</span>
+        <span class="stat-value" id="statName">Ventas</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Promedio mensual</span>
+        <span class="stat-value" id="statAvg">--</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Mínimo</span>
+        <span class="stat-value" id="statMin">--</span>
+        <span class="stat-detail" id="statMinDate"></span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Máximo</span>
+        <span class="stat-value" id="statMax">--</span>
+        <span class="stat-detail" id="statMaxDate"></span>
+      </div>
+    </div>
+
+    <div class="chart-container">
+      <div id="chart"></div>
+      <div class="tooltip" id="tooltip">
+        <div class="tt-date"></div>
+        <div class="tt-value"></div>
+      </div>
+    </div>
+
+    <div class="progress-bar">
+      <div class="fill" id="progressFill"></div>
+    </div>
+  </div>
+
+  <script>
+    // ── Data Generation ──────────────────────────────────────────────
+    const months = [];
+    const monthNames = [
+      'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
+      'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'
+    ];
+    const fullMonthNames = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
+
+    for (let y = 2024; y <= 2025; y++) {
+      for (let m = 0; m < 12; m++) {
+        months.push(new Date(y, m, 1));
+      }
+    }
+
+    // Realistic-ish fictitious data with seasonality
+    function generateData() {
+      const ventas = [];
+      const costos = [];
+      const margen = [];
+
+      let baseVenta = 120000;
+      let baseCosto = 78000;
+
+      months.forEach((date, i) => {
+        const m = date.getMonth();
+        // Seasonal multiplier: peaks in Nov-Dec, dip in Jan-Feb
+        const seasonal = 1 + 0.15 * Math.sin((m - 3) * Math.PI / 6) +
+                         (m >= 10 ? 0.12 : 0) +
+                         (m <= 1 ? -0.08 : 0);
+        // Upward trend over 2 years
+        const trend = 1 + (i / 24) * 0.25;
+        // Random noise
+        const noise = 0.92 + Math.random() * 0.16;
+
+        const venta = Math.round(baseVenta * seasonal * trend * noise);
+        const costoRatio = 0.58 + Math.random() * 0.12; // 58-70% of ventas
+        const costo = Math.round(venta * costoRatio);
+        const margenVal = +(((venta - costo) / venta) * 100).toFixed(1);
+
+        ventas.push(venta);
+        costos.push(costo);
+        margen.push(margenVal);
+      });
+
+      return { ventas, costos, margen };
+    }
+
+    const data = generateData();
+
+    // ── Metric Config ────────────────────────────────────────────────
+    const metrics = {
+      ventas: {
+        label: 'Ventas',
+        values: data.ventas,
+        color: '#58a6ff',
+        gradient: ['#58a6ff', '#1f6feb'],
+        format: v => '$' + v.toLocaleString('es-MX'),
+        unit: 'MXN'
+      },
+      costos: {
+        label: 'Costos',
+        values: data.costos,
+        color: '#f97583',
+        gradient: ['#f97583', '#da3633'],
+        format: v => '$' + v.toLocaleString('es-MX'),
+        unit: 'MXN'
+      },
+      margen: {
+        label: 'Margen de Utilidad',
+        values: data.margen,
+        color: '#56d364',
+        gradient: ['#56d364', '#238636'],
+        format: v => v.toFixed(1) + '%',
+        unit: '%'
+      }
+    };
+
+    // ── Chart Setup ──────────────────────────────────────────────────
+    const container = document.getElementById('chart');
+    const containerWidth = container.parentElement.clientWidth - 16;
+    const margin = { top: 24, right: 28, bottom: 40, left: 70 };
+    const width = containerWidth - margin.left - margin.right;
+    const height = 380 - margin.top - margin.bottom;
+
+    const svg = d3.select('#chart')
+      .append('svg')
+      .attr('width', width + margin.left + margin.right)
+      .attr('height', height + margin.top + margin.bottom)
+      .append('g')
+      .attr('transform', `translate(${margin.left},${margin.top})`);
+
+    // Gradient definition
+    const defs = svg.append('defs');
+
+    const areaGradient = defs.append('linearGradient')
+      .attr('id', 'areaGradient')
+      .attr('x1', '0').attr('y1', '0')
+      .attr('x2', '0').attr('y2', '1');
+
+    areaGradient.append('stop')
+      .attr('class', 'grad-start')
+      .attr('offset', '0%')
+      .attr('stop-opacity', 0.3);
+
+    areaGradient.append('stop')
+      .attr('class', 'grad-end')
+      .attr('offset', '100%')
+      .attr('stop-color', '#0d1117')
+      .attr('stop-opacity', 0);
+
+    // Scales
+    const x = d3.scaleTime()
+      .domain(d3.extent(months))
+      .range([0, width]);
+
+    const y = d3.scaleLinear()
+      .range([height, 0]);
+
+    // Grid lines
+    const gridLines = svg.append('g').attr('class', 'grid');
+
+    // Area & Line
+    const areaGenerator = d3.area()
+      .x((d, i) => x(months[i]))
+      .y0(height)
+      .y1(d => y(d))
+      .curve(d3.curveCatmullRom.alpha(0.5));
+
+    const lineGenerator = d3.line()
+      .x((d, i) => x(months[i]))
+      .y(d => y(d))
+      .curve(d3.curveCatmullRom.alpha(0.5));
+
+    const areaPath = svg.append('path')
+      .attr('class', 'area')
+      .attr('fill', 'url(#areaGradient)');
+
+    const linePath = svg.append('path')
+      .attr('class', 'line')
+      .attr('fill', 'none')
+      .attr('stroke-width', 2.5)
+      .attr('stroke-linecap', 'round')
+      .attr('stroke-linejoin', 'round');
+
+    // Dots
+    const dotsGroup = svg.append('g').attr('class', 'dots');
+
+    // Axes
+    const xAxisGroup = svg.append('g')
+      .attr('transform', `translate(0,${height})`);
+
+    const yAxisGroup = svg.append('g');
+
+    // Hover overlay
+    const overlay = svg.append('rect')
+      .attr('width', width)
+      .attr('height', height)
+      .attr('fill', 'none')
+      .attr('pointer-events', 'all');
+
+    const hoverLine = svg.append('line')
+      .attr('class', 'hover-line')
+      .attr('stroke', '#484f58')
+      .attr('stroke-width', 1)
+      .attr('stroke-dasharray', '4,4')
+      .attr('y1', 0)
+      .attr('y2', height)
+      .style('opacity', 0);
+
+    const hoverDot = svg.append('circle')
+      .attr('r', 5)
+      .attr('fill', '#58a6ff')
+      .attr('stroke', '#0d1117')
+      .attr('stroke-width', 2)
+      .style('opacity', 0);
+
+    // Tooltip
+    const tooltip = document.getElementById('tooltip');
+
+    // ── Render Function ──────────────────────────────────────────────
+    let currentMetric = 'ventas';
+
+    function render(metricKey, animate = true) {
+      const metric = metrics[metricKey];
+      const values = metric.values;
+      currentMetric = metricKey;
+
+      // Update Y scale
+      const yMin = d3.min(values);
+      const yMax = d3.max(values);
+      const padding = (yMax - yMin) * 0.15;
+      y.domain([yMin - padding, yMax + padding]);
+
+      // Update gradient color
+      d3.select('.grad-start').attr('stop-color', metric.color);
+
+      // Update grid
+      const yTicks = y.ticks(5);
+      gridLines.selectAll('.grid-line').remove();
+      gridLines.selectAll('.grid-line')
+        .data(yTicks)
+        .enter()
+        .append('line')
+        .attr('class', 'grid-line')
+        .attr('x1', 0)
+        .attr('x2', width)
+        .attr('y1', d => y(d))
+        .attr('y2', d => y(d));
+
+      // Axes
+      const xAxis = d3.axisBottom(x)
+        .ticks(d3.timeMonth.every(2))
+        .tickFormat(d => monthNames[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2))
+        .tickSize(6);
+
+      const isPercent = metricKey === 'margen';
+      const yAxis = d3.axisLeft(y)
+        .ticks(5)
+        .tickFormat(d => isPercent ? d.toFixed(0) + '%' : '$' + d3.format(',.0f')(d))
+        .tickSize(0);
+
+      xAxisGroup.transition().duration(animate ? 600 : 0).call(xAxis);
+      yAxisGroup.transition().duration(animate ? 600 : 0).call(yAxis);
+
+      // Remove axis domain lines for cleaner look
+      xAxisGroup.select('.domain').attr('stroke', '#21262d');
+      yAxisGroup.select('.domain').attr('stroke', 'none');
+
+      // Line + Area
+      const duration = animate ? 800 : 0;
+
+      linePath
+        .datum(values)
+        .transition()
+        .duration(duration)
+        .ease(d3.easeCubicInOut)
+        .attr('d', lineGenerator)
+        .attr('stroke', metric.color);
+
+      areaPath
+        .datum(values)
+        .transition()
+        .duration(duration)
+        .ease(d3.easeCubicInOut)
+        .attr('d', areaGenerator);
+
+      // Dots
+      const dots = dotsGroup.selectAll('circle').data(values);
+
+      dots.enter()
+        .append('circle')
+        .attr('r', 3)
+        .attr('fill', '#0d1117')
+        .attr('stroke-width', 2)
+        .merge(dots)
+        .transition()
+        .duration(duration)
+        .ease(d3.easeCubicInOut)
+        .attr('cx', (d, i) => x(months[i]))
+        .attr('cy', d => y(d))
+        .attr('stroke', metric.color);
+
+      dots.exit().remove();
+
+      // Hover dot color
+      hoverDot.attr('fill', metric.color);
+
+      // Update stat panel
+      document.getElementById('statName').textContent = metric.label;
+      document.getElementById('statName').style.color = metric.color;
+
+      const avg = d3.mean(values);
+      document.getElementById('statAvg').textContent = metric.format(avg);
+      document.getElementById('statAvg').style.color = metric.color;
+
+      const minVal = d3.min(values);
+      const minIdx = values.indexOf(minVal);
+      document.getElementById('statMin').textContent = metric.format(minVal);
+      document.getElementById('statMin').style.color = '#8b949e';
+      document.getElementById('statMinDate').textContent =
+        fullMonthNames[months[minIdx].getMonth()] + ' ' + months[minIdx].getFullYear();
+
+      const maxVal = d3.max(values);
+      const maxIdx = values.indexOf(maxVal);
+      document.getElementById('statMax').textContent = metric.format(maxVal);
+      document.getElementById('statMax').style.color = '#8b949e';
+      document.getElementById('statMaxDate').textContent =
+        fullMonthNames[months[maxIdx].getMonth()] + ' ' + months[maxIdx].getFullYear();
+
+      // Update buttons
+      document.querySelectorAll('.btn[data-metric]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.metric === metricKey);
+      });
+
+      // Progress bar color
+      document.getElementById('progressFill').style.background = metric.color;
+    }
+
+    // ── Hover Interaction ────────────────────────────────────────────
+    const bisect = d3.bisector(d => d).left;
+
+    overlay
+      .on('mousemove', function (event) {
+        const [mx] = d3.pointer(event);
+        const dateAtMouse = x.invert(mx);
+        const idx = d3.bisector(d => d).left(months, dateAtMouse, 1);
+        const d0 = months[idx - 1];
+        const d1 = months[idx] || months[idx - 1];
+        const closerIdx = (dateAtMouse - d0 > d1 - dateAtMouse) ? idx : idx - 1;
+        const clampedIdx = Math.max(0, Math.min(closerIdx, months.length - 1));
+
+        const metric = metrics[currentMetric];
+        const val = metric.values[clampedIdx];
+        const cx = x(months[clampedIdx]);
+        const cy = y(val);
+
+        hoverLine.attr('x1', cx).attr('x2', cx).style('opacity', 1);
+        hoverDot.attr('cx', cx).attr('cy', cy).style('opacity', 1);
+
+        tooltip.querySelector('.tt-date').textContent =
+          fullMonthNames[months[clampedIdx].getMonth()] + ' ' + months[clampedIdx].getFullYear();
+        tooltip.querySelector('.tt-value').textContent = metric.format(val);
+        tooltip.querySelector('.tt-value').style.color = metric.color;
+        tooltip.style.opacity = 1;
+
+        // Position tooltip
+        const chartRect = container.parentElement.getBoundingClientRect();
+        let left = cx + margin.left + 16;
+        if (left + 140 > chartRect.width) left = cx + margin.left - 150;
+        tooltip.style.left = left + 'px';
+        tooltip.style.top = (cy + margin.top - 20) + 'px';
+      })
+      .on('mouseleave', function () {
+        hoverLine.style('opacity', 0);
+        hoverDot.style('opacity', 0);
+        tooltip.style.opacity = 0;
+      });
+
+    // ── Auto-Rotation ────────────────────────────────────────────────
+    const metricOrder = ['ventas', 'costos', 'margen'];
+    let autoTimer = null;
+    let currentIndex = 0;
+    const progressFill = document.getElementById('progressFill');
+
+    function startAutoRotation() {
+      stopAutoRotation();
+      progressFill.classList.remove('running');
+      // Force reflow to restart animation
+      void progressFill.offsetWidth;
+      progressFill.classList.add('running');
+
+      autoTimer = setTimeout(() => {
+        currentIndex = (currentIndex + 1) % metricOrder.length;
+        render(metricOrder[currentIndex]);
+        startAutoRotation();
+      }, 10000);
+    }
+
+    function stopAutoRotation() {
+      if (autoTimer) {
+        clearTimeout(autoTimer);
+        autoTimer = null;
+      }
+      progressFill.classList.remove('running');
+      progressFill.style.width = '0%';
+    }
+
+    // ── Manual Controls ──────────────────────────────────────────────
+    document.querySelectorAll('.btn[data-metric]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const metricKey = btn.dataset.metric;
+        currentIndex = metricOrder.indexOf(metricKey);
+        render(metricKey);
+
+        if (document.getElementById('autoRotate').checked) {
+          startAutoRotation(); // Restart timer on manual click
+        }
+      });
+    });
+
+    document.getElementById('autoRotate').addEventListener('change', function () {
+      if (this.checked) {
+        startAutoRotation();
+      } else {
+        stopAutoRotation();
+      }
+    });
+
+    // ── Initialize ───────────────────────────────────────────────────
+    render('ventas', false);
+    startAutoRotation();
+
+    // ── Responsive Resize ────────────────────────────────────────────
+    window.addEventListener('resize', () => {
+      // Simple re-render on resize (keeps it lightweight)
+      render(currentMetric, false);
+    });
+  </script>
+</body>
+</html>
